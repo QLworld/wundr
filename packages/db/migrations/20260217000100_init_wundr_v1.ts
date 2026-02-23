@@ -3,35 +3,47 @@ import type { MigrationBuilder } from "node-pg-migrate";
 export const shorthands = undefined;
 
 export async function up(pgm: MigrationBuilder): Promise<void> {
-  // Extensions
-  pgm.createExtension("pgcrypto", { ifNotExists: true });
-  pgm.createExtension("citext", { ifNotExists: true });
+  // Ensure extension schema exists first
+  pgm.createSchema("ext", { ifNotExists: true });
+
+  // Ensure the session can resolve extension-provided objects/types
+  // (citext type, gen_random_uuid(), etc.)
+  pgm.sql(`SET search_path TO public, ext, app;`);
+
+  // Install extensions into ext schema (NOT public)
+  pgm.sql(`CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA ext;`);
+  pgm.sql(`CREATE EXTENSION IF NOT EXISTS citext   WITH SCHEMA ext;`);
 
   // Schema: app helpers
   pgm.createSchema("app", { ifNotExists: true });
 
-  pgm.createFunction(
-    "app.current_tenant_id",
-    [],
-    { returns: "uuid", language: "sql", stability: "stable" },
-    `
+  // Idempotent session helpers (CREATE OR REPLACE)
+  pgm.sql(`
+    CREATE OR REPLACE FUNCTION app.current_tenant_id()
+    RETURNS uuid
+    AS $$
       SELECT nullif(current_setting('app.tenant_id', true), '')::uuid
-    `
-  );
+    $$
+    LANGUAGE sql
+    VOLATILE;
+  `);
 
-  pgm.createFunction(
-    "app.current_user_id",
-    [],
-    { returns: "uuid", language: "sql", stability: "stable" },
-    `
+  pgm.sql(`
+    CREATE OR REPLACE FUNCTION app.current_user_id()
+    RETURNS uuid
+    AS $$
       SELECT nullif(current_setting('app.user_id', true), '')::uuid
-    `
-  );
+    $$
+    LANGUAGE sql
+    VOLATILE;
+  `);
 
   // Types
-  pgm.createType("tenant_role", ["FOUNDER", "TENANT_ADMIN", "TEACHER", "MEMBER", "SPONSOR", "VENDOR"], {
-    ifNotExists: true,
-  });
+  pgm.createType(
+    "tenant_role",
+    ["FOUNDER", "TENANT_ADMIN", "TEACHER", "MEMBER", "SPONSOR", "VENDOR"],
+    { ifNotExists: true }
+  );
 
   pgm.createType("event_status", ["DRAFT", "PUBLISHED", "CANCELLED", "COMPLETED"], { ifNotExists: true });
   pgm.createType("order_status", ["PENDING", "PAID", "CANCELLED", "REFUNDED", "FAILED"], { ifNotExists: true });
@@ -98,7 +110,7 @@ export async function up(pgm: MigrationBuilder): Promise<void> {
       display_name: { type: "text", notNull: true },
       bio: { type: "text" },
       location_text: { type: "text" },
-      avatar_asset_id: { type: "uuid" }, // references media_assets later
+      avatar_asset_id: { type: "uuid" }, // FK added after media_assets
       website: { type: "text" },
       socials: { type: "jsonb", notNull: true, default: pgm.func(`'{}'::jsonb`) },
       badges: { type: "jsonb", notNull: true, default: pgm.func(`'[]'::jsonb`) },
@@ -128,6 +140,13 @@ export async function up(pgm: MigrationBuilder): Promise<void> {
     { ifNotExists: true }
   );
 
+  pgm.addConstraint("user_profiles", "user_profiles_avatar_asset_fk", {
+    foreignKeys: {
+      columns: "avatar_asset_id",
+      references: "media_assets(id)",
+      onDelete: "set null",
+    },
+  });
   // Events
   pgm.createTable(
     "events",
@@ -154,6 +173,7 @@ export async function up(pgm: MigrationBuilder): Promise<void> {
 
   pgm.addConstraint("events", "events_time_chk", { check: "(end_at > start_at)" });
 
+  // Event ticket types
   pgm.createTable(
     "event_ticket_types",
     {
@@ -176,7 +196,7 @@ export async function up(pgm: MigrationBuilder): Promise<void> {
 
   pgm.addConstraint("event_ticket_types", "ticket_price_chk", { check: "(price_cents >= 0)" });
 
-  // Orders (generic: event tickets + marketplace + courses)
+  // Orders (generic)
   pgm.createTable(
     "orders",
     {
@@ -202,6 +222,7 @@ export async function up(pgm: MigrationBuilder): Promise<void> {
     check: "(subtotal_cents >= 0 AND fees_cents >= 0 AND total_cents >= 0)",
   });
 
+  // Order items
   pgm.createTable(
     "order_items",
     {
@@ -223,6 +244,7 @@ export async function up(pgm: MigrationBuilder): Promise<void> {
     check: "(quantity > 0 AND unit_price_cents >= 0 AND total_price_cents >= 0)",
   });
 
+  // Event attendees
   pgm.createTable(
     "event_attendees",
     {
@@ -241,7 +263,7 @@ export async function up(pgm: MigrationBuilder): Promise<void> {
     unique: ["tenant_id", "event_id", "user_id"],
   });
 
-  // Academy
+  // Academy: Courses
   pgm.createTable(
     "courses",
     {
@@ -265,6 +287,7 @@ export async function up(pgm: MigrationBuilder): Promise<void> {
 
   pgm.addConstraint("courses", "courses_price_chk", { check: "(price_cents >= 0)" });
 
+  // Lessons
   pgm.createTable(
     "course_lessons",
     {
@@ -284,6 +307,7 @@ export async function up(pgm: MigrationBuilder): Promise<void> {
     { ifNotExists: true }
   );
 
+  // Enrollments
   pgm.createTable(
     "course_enrollments",
     {
@@ -302,6 +326,7 @@ export async function up(pgm: MigrationBuilder): Promise<void> {
     unique: ["tenant_id", "course_id", "user_id"],
   });
 
+  // Progress
   pgm.createTable(
     "course_progress",
     {
@@ -322,7 +347,7 @@ export async function up(pgm: MigrationBuilder): Promise<void> {
     unique: ["tenant_id", "lesson_id", "user_id"],
   });
 
-  // Messaging
+  // Messaging: Conversations
   pgm.createTable(
     "conversations",
     {
@@ -337,6 +362,7 @@ export async function up(pgm: MigrationBuilder): Promise<void> {
     { ifNotExists: true }
   );
 
+  // Conversation members
   pgm.createTable(
     "conversation_members",
     {
@@ -354,6 +380,7 @@ export async function up(pgm: MigrationBuilder): Promise<void> {
     unique: ["tenant_id", "conversation_id", "user_id"],
   });
 
+  // Messages
   pgm.createTable(
     "messages",
     {
@@ -392,6 +419,7 @@ export async function up(pgm: MigrationBuilder): Promise<void> {
     check: "(ended_on IS NULL OR started_on IS NULL OR ended_on >= started_on)",
   });
 
+  // Adventure log media
   pgm.createTable(
     "adventure_log_media",
     {
@@ -404,7 +432,7 @@ export async function up(pgm: MigrationBuilder): Promise<void> {
     { ifNotExists: true }
   );
 
-  // Marketplace
+  // Marketplace: Vendors
   pgm.createTable(
     "vendor_profiles",
     {
@@ -420,8 +448,11 @@ export async function up(pgm: MigrationBuilder): Promise<void> {
     { ifNotExists: true }
   );
 
-  pgm.addConstraint("vendor_profiles", "vendor_profiles_uniq", { unique: ["tenant_id", "user_id"] });
+  pgm.addConstraint("vendor_profiles", "vendor_profiles_uniq", {
+    unique: ["tenant_id", "user_id"],
+  });
 
+  // Marketplace items
   pgm.createTable(
     "marketplace_items",
     {
@@ -444,8 +475,11 @@ export async function up(pgm: MigrationBuilder): Promise<void> {
     { ifNotExists: true }
   );
 
-  pgm.addConstraint("marketplace_items", "market_items_price_chk", { check: "(price_cents >= 0)" });
+  pgm.addConstraint("marketplace_items", "market_items_price_chk", {
+    check: "(price_cents >= 0)",
+  });
 
+  // Marketplace item media
   pgm.createTable(
     "marketplace_item_media",
     {
@@ -459,6 +493,7 @@ export async function up(pgm: MigrationBuilder): Promise<void> {
     { ifNotExists: true }
   );
 
+  // Marketplace reviews
   pgm.createTable(
     "marketplace_reviews",
     {

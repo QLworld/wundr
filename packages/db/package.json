@@ -1,12 +1,13 @@
 {
   "name": "@wundr/db",
   "private": true,
-  "type": "module",
+  "type": "commonjs",
   "scripts": {
-    "migrate": "node --loader ts-node/esm src/migrator.ts",
+    "migrate": "node src/migrator.cjs",
     "migrate:up": "pnpm migrate up",
     "migrate:down": "pnpm migrate down",
-    "migrate:status": "pnpm migrate status"
+    "migrate:status": "pnpm migrate status",
+    "migrate:create": "node-pg-migrate create"
   },
   "dependencies": {
     "pg": "^8.12.0"
