@@ -17,6 +17,7 @@ import { academyRoutes } from "./routes/academy.js";
 import { marketplaceRoutes } from "./routes/marketplace.js";
 import { messagingRoutes } from "./routes/messaging.js";
 import { adventureRoutes } from "./routes/adventure.js";
+import { ixxRoutes } from "./routes/ixx.js";
 
 export async function buildApp() {
   const app = Fastify({ logger: true });
@@ -44,6 +45,8 @@ export async function buildApp() {
   await app.register(eventRoutes, { prefix: "/events" });
   await app.register(academyRoutes, { prefix: "/academy" });
   await app.register(marketplaceRoutes, { prefix: "/marketplace" });
+
+  await app.register(ixxRoutes, { prefix: "/ixx" });
 
   // Canonical naming
   await app.register(messagingRoutes, { prefix: "/smoke-signals" });
