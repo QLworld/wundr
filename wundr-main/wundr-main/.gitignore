@@ -1,0 +1,28 @@
+# node
+node_modules/
+dist/
+build/
+.next/
+
+# env
+.env
+.env.*
+!.env.example
+
+# logs
+npm-debug.log*
+pnpm-debug.log*
+
+# docker
+.pgdata/
+docker-data/
+
+# os
+.DS_Store
+
+# misc
+coverage/
+
+# secrets — never commit plaintext; SealedSecret manifests (secrets.yaml) are safe to commit
+**/secrets.plaintext.yaml
+infra/k8s/**/*.decrypted.yaml

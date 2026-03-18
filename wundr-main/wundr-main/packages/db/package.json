@@ -1,0 +1,20 @@
+{
+  "name": "@wundr/db",
+  "private": true,
+  "type": "commonjs",
+  "scripts": {
+    "migrate": "node src/migrator.cjs",
+    "migrate:up": "pnpm migrate up",
+    "migrate:down": "pnpm migrate down",
+    "migrate:status": "pnpm migrate status",
+    "migrate:create": "node-pg-migrate create"
+  },
+  "dependencies": {
+    "pg": "^8.12.0"
+  },
+  "devDependencies": {
+    "node-pg-migrate": "^7.7.3",
+    "ts-node": "^10.9.2",
+    "typescript": "^5.6.3"
+  }
+}
